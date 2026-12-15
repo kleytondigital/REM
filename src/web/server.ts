@@ -10,6 +10,7 @@ import { CSP as HTML_CSP, htmlFileName, renderHtml } from "../report/html.js";
 import { renderMarkdown } from "../report/markdown.js";
 import { validateReport } from "../report/validate.js";
 import { listRuns, loadReport, loadRun, runsForDomain, saveReport, saveRun } from "../runs.js";
+import { clearSessionCookie, createSessionCookie, isAuthEnabled, isAuthenticated, LOGIN_PAGE, verifyCredentials } from "./auth.js";
 import { PAGE } from "./page.js";
 
 type Event = { type: string; [k: string]: unknown };
@@ -126,6 +127,47 @@ export function startWeb(port: number): Promise<string> {
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
       const path = url.pathname;
+      const isHttps = req.headers["x-forwarded-proto"] === "https";
+
+      if (req.method === "GET" && path === "/api/health") {
+        return json(res, 200, { ok: true });
+      }
+
+      if (req.method === "POST" && path === "/api/login") {
+        const body = await readBody(req);
+        const username = typeof body.username === "string" ? body.username : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!verifyCredentials(username, password)) return json(res, 401, { error: "invalid credentials" });
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          ...(isAuthEnabled() ? { "set-cookie": createSessionCookie(isHttps) } : {}),
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
+      if (req.method === "POST" && path === "/api/logout") {
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          ...(isAuthEnabled() ? { "set-cookie": clearSessionCookie(isHttps) } : {}),
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
+      if (!isAuthenticated(req)) {
+        if (req.method === "GET" && path === "/") {
+          res.writeHead(200, {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+            "x-frame-options": "DENY",
+            "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+          });
+          return res.end(LOGIN_PAGE);
+        }
+        return json(res, 401, { error: "unauthorized" });
+      }
 
       if (req.method === "GET" && path === "/") {
         res.writeHead(200, {

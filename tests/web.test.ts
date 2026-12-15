@@ -12,15 +12,37 @@ const port = 40000 + Math.floor(Math.random() * 20000);
 const NEW = "flowstack.example-202611200930";
 const OLD = "flowstack.example-202610200800";
 
-function get(path: string, host = `localhost:${port}`): Promise<{ status: number; headers: Record<string, any>; body: string }> {
+function get(path: string, host = `localhost:${port}`, headers: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, any>; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, headers: { host } }, res => {
+    const req = request({ host: "127.0.0.1", port, path, headers: { host, ...headers } }, res => {
       let body = "";
       res.on("data", d => (body += d));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
     });
     req.on("error", reject);
     req.end();
+  });
+}
+
+function post(path: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; headers: Record<string, any>; body: string }> {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "POST",
+        headers: { host: `localhost:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)), ...headers },
+      },
+      res => {
+        let out = "";
+        res.on("data", d => (out += d));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: out }));
+      },
+    );
+    req.on("error", reject);
+    req.end(payload);
   });
 }
 
@@ -83,5 +105,30 @@ describe("web server", () => {
     expect(res.body).toContain('id="seoView"');
     expect(res.body).toContain('id="compareView"');
     expect(res.body).toContain('id="htmlBtn"');
+  });
+
+  it("enforces session auth when REM_AUTH_PASSWORD is set", async () => {
+    process.env.REM_AUTH_USER = "kleyton";
+    process.env.REM_AUTH_PASSWORD = "super-secret-password";
+    try {
+      expect((await get("/api/health")).status).toBe(200);
+      expect((await get("/api/status")).status).toBe(401);
+      expect((await get("/")).body).toContain("id=\"loginForm\"");
+
+      const badLogin = await post("/api/login", { username: "kleyton", password: "wrong" });
+      expect(badLogin.status).toBe(401);
+
+      const goodLogin = await post("/api/login", { username: "kleyton", password: "super-secret-password" });
+      expect(goodLogin.status).toBe(200);
+      const setCookie = goodLogin.headers["set-cookie"]?.[0] as string;
+      expect(setCookie).toContain("rem_session=");
+      const cookie = setCookie.split(";")[0]!;
+
+      expect((await get("/api/status", `localhost:${port}`, { cookie })).status).toBe(200);
+      expect((await get("/", `localhost:${port}`, { cookie })).body).toContain('id="seoView"');
+    } finally {
+      delete process.env.REM_AUTH_USER;
+      delete process.env.REM_AUTH_PASSWORD;
+    }
   });
 });
