@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 // RUNS_DIR is read when src/runs.ts loads, so point it at a scratch folder first.
 const cache = mkdtempSync(join(tmpdir(), "rem-web-test-"));
 process.env.REM_CACHE_DIR = cache;
+process.env.REM_ALLOWED_HOSTS = "raiox.gargalozero.com.br";
 const port = 40000 + Math.floor(Math.random() * 20000);
 const NEW = "flowstack.example-202611200930";
 const OLD = "flowstack.example-202610200800";
@@ -74,6 +75,7 @@ describe("web server", () => {
   it("404s an unknown run and rejects foreign hosts", async () => {
     expect((await get("/api/runs/nope/html")).status).toBe(404);
     expect((await get(`/api/runs/${NEW}/html`, "evil.example")).status).toBe(403);
+    expect((await get("/api/status", "raiox.gargalozero.com.br")).status).toBe(200);
   });
 
   it("serves the app with the SEO and Compare views", async () => {

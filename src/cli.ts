@@ -67,7 +67,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (cmd === "web") {
     const { startWeb } = await import("./web/server.js");
-    const url = await startWeb(Number(args.port ?? process.env.REM_PORT ?? 4321));
+    const url = await startWeb(Number(args.port ?? process.env.REM_PORT ?? process.env.PORT ?? 4321));
     console.log(`REM is running at ${url}  (Ctrl+C to stop)`);
     if (!args["no-open"]) openBrowser(url);
     return -1;

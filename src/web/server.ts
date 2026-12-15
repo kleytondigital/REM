@@ -111,10 +111,15 @@ async function readBody(req: IncomingMessage): Promise<any> {
 }
 
 export function startWeb(port: number): Promise<string> {
-  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const host = process.env.REM_HOST || "127.0.0.1";
+  const extraHosts = (process.env.REM_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map(h => h.trim())
+    .filter(Boolean);
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...extraHosts]);
   const server = createServer(async (req, res) => {
     try {
-      // DNS-rebinding / CSRF guard: only our own origin may talk to us.
+      // DNS-rebinding / CSRF guard: only our own origin (or explicitly allowed hosts) may talk to us.
       if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: "forbidden host" });
       const origin = req.headers.origin;
       if (req.method !== "GET" && origin && !allowedHosts.has(origin.replace(/^https?:\/\//, ""))) return json(res, 403, { error: "forbidden origin" });
@@ -211,6 +216,6 @@ export function startWeb(port: number): Promise<string> {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve(`http://localhost:${port}`));
+    server.listen(port, host, () => resolve(`http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
   });
 }
